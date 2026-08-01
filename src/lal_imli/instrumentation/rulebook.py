@@ -1,7 +1,4 @@
-"""OWNER B — schema rules as data, not prose. The designer (designer.py) should
-iterate RULES and apply each, so the "why" behind a DDL choice is traceable to
-a rule id, not buried in an LLM's free-text rationale.
-"""
+"""Instrumentation schema rules as executable metadata."""
 
 from __future__ import annotations
 
@@ -12,15 +9,46 @@ from dataclasses import dataclass
 class Rule:
     id: str
     description: str
-    applies_to: str  # "order_by" | "partition" | "types" | "ttl" | "mv"
+    applies_to: str
 
 
-# STUB — OWNER B replaces/extends this
 RULES: list[Rule] = [
-    Rule("R1", "ORDER BY starts with the column most queries filter/group by, not an opaque id.", "order_by"),
-    Rule("R2", "Never lead ORDER BY with a UUID or event id — see base_context.md's own flagged anti-pattern.", "order_by"),
-    Rule("R3", "PARTITION BY toYYYYMM(timestamp) unless the spec's retention window says otherwise.", "partition"),
-    Rule("R4", "Low-cardinality string columns (<=10k distinct) get LowCardinality(...).", "types"),
-    Rule("R5", "Optional event-specific columns are Nullable; envelope columns present on every row are not.", "types"),
-    Rule("R6", "A materialized view earns its keep only if it answers a PM question in the spec directly.", "mv"),
+    Rule("R1", "Create one feature fact table, not one table per event.", "table_shape"),
+    Rule("R2", "Include `event_type LowCardinality(String)` in every feature fact table.", "table_shape"),
+    Rule("R3", "Never use Nullable columns; use deterministic defaults instead.", "types"),
+    Rule("R4", "Any 32-char lowercase hex id must be FixedString(32), never UUID.", "types"),
+    Rule("R5", "ORDER BY must be cardinality-ascending and must never start with any id column.", "order_by"),
+    Rule("R6", "PARTITION BY must be toYYYYMM(timestamp).", "partition"),
+    Rule("R7", "Raw tables keep 180d retention and recompress after 30d.", "ttl"),
+    Rule("R8", "Materialized views earn their keep only when tied to a PM question or benchmark.", "mv"),
 ]
+
+COMMON_ENVELOPE_PATHS: tuple[str, ...] = (
+    "id",
+    "timestamp",
+    "event",
+    "user_id",
+    "application_id",
+    "device_type",
+    "os",
+    "app_version",
+    "geoip_country_code",
+    "city",
+    "client_lib",
+    "destination",
+)
+
+ORDER_DIMENSION_CANDIDATES: tuple[str, ...] = (
+    "device_type",
+    "os",
+    "geoip_country_code",
+    "destination",
+    "channel",
+    "drop_step",
+    "saved_method_type",
+    "group_size",
+    "to_currency",
+    "status_shared",
+)
+
+ID_PATHS: tuple[str, ...] = ("id", "application_id", "group_id", "share_id")
