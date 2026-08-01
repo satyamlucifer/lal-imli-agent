@@ -1,0 +1,33 @@
+# LibreChat config — custom OpenAI-compat endpoint → lal_imli chat API
+# Docs: https://www.librechat.ai/docs/configuration/librechat_yaml
+version: 1.2.1
+
+cache: true
+
+interface:
+  customWelcome: "lal_imli analytics agent — ask about a spec (e.g. analyze 01_express_checkout)"
+
+endpoints:
+  custom:
+    - name: "lal-imli"
+      apiKey: "${LAL_IMLI_CHAT_KEY}"
+      baseURL: "http://host.docker.internal:8088/v1/"
+      models:
+        default:
+          - "lal-imli-analytics"
+        fetch: true
+      titleConvo: true
+      titleModel: "lal-imli-analytics"
+      modelDisplayLabel: "lal-imli analytics"
+      dropParams:
+        - "stop"
+        - "user"
+        - "frequency_penalty"
+        - "presence_penalty"
+
+# Optional: attach MCP tools when LibreChat MCP support is enabled in your build.
+# mcpServers:
+#   lal-imli:
+#     command: python
+#     args: ["-m", "lal_imli.analytics.mcp_server"]
+#     cwd: /host/path/to/lal-imli-agent

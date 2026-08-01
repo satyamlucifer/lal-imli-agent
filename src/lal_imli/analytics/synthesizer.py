@@ -13,7 +13,6 @@ import re
 from lal_imli.analytics.constants import DEFAULT_MIN_N, score_confidence
 from lal_imli.analytics.linker import link_evidence, link_from_context
 from lal_imli.analytics.stats import cohens_h
-from lal_imli.config import get_settings
 from lal_imli.contracts import ContextPack, EvidenceRow, Insight
 from lal_imli.tracing import stamp_context_version, traced
 
@@ -152,12 +151,9 @@ def _llm_insights(
     context: ContextPack,
     evidence: list[EvidenceRow],
 ) -> list[Insight] | None:
-    settings = get_settings()
-    if not settings.anthropic_api_key:
-        return None
-    try:
-        import anthropic
-    except ImportError:
+    from lal_imli.chat.llm_router import complete, has_any_provider
+
+    if not has_any_provider():
         return None
 
     linked = link_evidence(context, evidence)
@@ -193,13 +189,7 @@ Return ONLY a JSON array of insights. Each object:
 - Use ONLY numbers from evidence. Cite query_ids. No SQL/table jargon.
 """
     try:
-        client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-        msg = client.messages.create(
-            model=settings.anthropic_model_reasoning,
-            max_tokens=2048,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = "".join(block.text for block in msg.content if getattr(block, "type", None) == "text")
+        text = complete([{"role": "user", "content": prompt}])
         match = re.search(r"\[.*\]", text, re.DOTALL)
         if not match:
             return None

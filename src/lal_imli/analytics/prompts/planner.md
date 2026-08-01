@@ -8,6 +8,7 @@ MUST:
 - ≥1 cross_table query joining feature table to existing baseline tables
 - Aggregate in CH (segment, rate, n, successes preferred for rate cuts)
 - Never SELECT * on raw events
+- Feature tables use column `event_type` — never the raw JSON field name `event`
 
 SPEC HINTS:
 - 01: Express vs pay_now_clicked → purchase_completed

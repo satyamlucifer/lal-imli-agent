@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 
 from lal_imli import ch
 from lal_imli.analytics.constants import BASELINE_TABLES, feature_table_name
-from lal_imli.config import get_settings
 from lal_imli.contracts import ContextPack
 from lal_imli.tracing import stamp_context_version, traced
 
@@ -120,7 +119,7 @@ def _fixture_plan(spec_id: str, prod_db: str) -> list[QueryPlanItem]:
                 f"SELECT device_type AS segment, "
                 f"avg(otp_success) AS rate, count() AS n, "
                 f"toUInt64(sum(otp_success)) AS successes "
-                f"FROM {feature} WHERE event = 'otp_entered' "
+                f"FROM {feature} WHERE event_type = 'otp_entered' "
                 f"GROUP BY device_type"
             ),
         ),
@@ -137,7 +136,7 @@ def _fixture_plan(spec_id: str, prod_db: str) -> list[QueryPlanItem]:
                 f"FROM {feature} AS e "
                 f"LEFT JOIN {purchase} AS p ON e.application_id = p.application_id "
                 f"LEFT JOIN {pay_now} AS pn ON e.application_id = pn.application_id "
-                f"WHERE e.event = 'otp_entered' "
+                f"WHERE e.event_type = 'otp_entered' "
                 f"GROUP BY e.device_type"
             ),
         ),
@@ -149,8 +148,8 @@ def _fixture_plan(spec_id: str, prod_db: str) -> list[QueryPlanItem]:
             purpose="Geo conversion cut on the feature table",
             sql=(
                 f"SELECT geoip_country_code AS segment, "
-                f"uniqExactIf(application_id, event = 'express_payment_confirmed') "
-                f"/ nullIf(uniqExactIf(application_id, event = 'express_checkout_shown'), 0) AS rate, "
+                f"uniqExactIf(application_id, event_type = 'express_payment_confirmed') "
+                f"/ nullIf(uniqExactIf(application_id, event_type = 'express_checkout_shown'), 0) AS rate, "
                 f"uniqExact(application_id) AS n "
                 f"FROM {feature} GROUP BY geoip_country_code"
             ),
@@ -159,12 +158,9 @@ def _fixture_plan(spec_id: str, prod_db: str) -> list[QueryPlanItem]:
 
 
 def _llm_plan(spec_id: str, context: ContextPack, feature: str, baseline: list[str]) -> list[QueryPlanItem] | None:
-    settings = get_settings()
-    if not settings.anthropic_api_key:
-        return None
-    try:
-        import anthropic
-    except ImportError:
+    from lal_imli.chat.llm_router import AllProvidersFailed, complete, has_any_provider
+
+    if not has_any_provider():
         return None
 
     prompt = f"""You are a ClickHouse analytics planner for a visa platform.
@@ -190,21 +186,16 @@ Rules:
 1. At least one query MUST set cross_table=true and reference a baseline table.
 2. Aggregate in ClickHouse — prefer columns segment, rate, n, successes for rate cuts.
 3. Never SELECT * on raw events.
+4. Feature tables use column event_type (LowCardinality String) — NEVER the raw field name `event`.
 """
     try:
-        client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-        msg = client.messages.create(
-            model=settings.anthropic_model_reasoning,
-            max_tokens=2048,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = "".join(block.text for block in msg.content if getattr(block, "type", None) == "text")
+        text = complete([{"role": "user", "content": prompt}])
         match = re.search(r"\[.*\]", text, re.DOTALL)
         if not match:
             return None
         raw = json.loads(match.group(0))
         return normalize_items(raw, feature_tables=[feature], baseline_tables=list(baseline))
-    except Exception:
+    except (AllProvidersFailed, Exception):
         # Invalid/missing key, network, or parse errors → fixture plan
         return None
 

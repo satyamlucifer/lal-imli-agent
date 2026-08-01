@@ -267,10 +267,10 @@ def _needs_mv(spec: SpecBundle, questions: list[str]) -> tuple[bool, str]:
 def _mapping_expr(path: str, column_name: str, column_type: str) -> str:
     if path == "timestamp":
         return "parseDateTime64BestEffortOrNull(JSONExtractString(raw_json, 'timestamp'), 3)"
-    if "FixedString(32)" in column_type:
-        return f"leftPad(ifNull(JSONExtractString(raw_json, '{path}'), ''), 32, '0')"
-    if "LowCardinality(FixedString(3))" in column_type or "LowCardinality(FixedString(2))" in column_type:
-        return f"ifNull(JSONExtractString(raw_json, '{path}'), '')"
+    fs = re.search(r"FixedString\((\d+)\)", column_type)
+    if fs:
+        n = int(fs.group(1))
+        return f"leftPad(substring(ifNull(JSONExtractString(raw_json, '{path}'), ''), 1, {n}), {n}, '0')"
     if column_type.startswith("LowCardinality(String)") or column_type == "String":
         return f"ifNull(JSONExtractString(raw_json, '{path}'), '')"
     if column_type.startswith("UInt") or column_type.startswith("Int"):
@@ -282,23 +282,54 @@ def _mapping_expr(path: str, column_name: str, column_type: str) -> str:
     return f"ifNull(JSONExtractString(raw_json, '{path}'), '')"
 
 
+def _ordered_column_names(column_types: dict[str, str]) -> list[str]:
+    """Same column order as CREATE TABLE — INSERT SELECT must match by position or name."""
+    ordered = ["event_date", "timestamp", "event_type"]
+    envelope_names = [_column_name(path) for path in COMMON_ENVELOPE_PATHS if _column_name(path) in column_types]
+    feature_names = sorted(
+        name
+        for name in column_types
+        if name not in {"event_date", "timestamp", "event_type"} and name not in envelope_names
+    )
+    for name in envelope_names:
+        if name not in ordered:
+            ordered.append(name)
+    ordered.extend(feature_names)
+    return ordered
+
+
+def _path_for_column(profile: ProfileResult, column_name: str) -> str:
+    if column_name == "event_type":
+        return "event"
+    for column in profile.columns:
+        if _column_name(column.path) == column_name:
+            return column.path
+    return column_name
+
+
 def _build_mapping_sql(spec: SpecBundle, profile: ProfileResult, staging_table: str, column_types: dict[str, str]) -> str:
     source_table = _raw_table(spec)
-    select_lines = [
-        "    toDate(parseDateTime64BestEffortOrNull(JSONExtractString(raw_json, 'timestamp'), 3)) AS event_date",
-        "    parseDateTime64BestEffortOrNull(JSONExtractString(raw_json, 'timestamp'), 3) AS timestamp",
-        "    ifNull(JSONExtractString(raw_json, 'event'), '') AS event_type",
-    ]
+    ordered = _ordered_column_names(column_types)
+    select_lines: list[str] = []
+    for name in ordered:
+        if name == "event_date":
+            select_lines.append(
+                "    toDate(parseDateTime64BestEffortOrNull(JSONExtractString(raw_json, 'timestamp'), 3)) AS event_date"
+            )
+        elif name == "timestamp":
+            select_lines.append(
+                "    parseDateTime64BestEffortOrNull(JSONExtractString(raw_json, 'timestamp'), 3) AS timestamp"
+            )
+        elif name == "event_type":
+            select_lines.append("    ifNull(JSONExtractString(raw_json, 'event'), '') AS event_type")
+        else:
+            path = _path_for_column(profile, name)
+            column_type = column_types[name]
+            select_lines.append(f"    {_mapping_expr(path, name, column_type)} AS {name}")
 
-    for column in profile.columns:
-        if column.path in {"timestamp", "event"}:
-            continue
-        name = _column_name(column.path)
-        column_type = column_types[name]
-        select_lines.append(f"    {_mapping_expr(column.path, name, column_type)} AS {name}")
-
+    cols = ", ".join(ordered)
     return (
-        f"INSERT INTO {staging_table}\nSELECT\n"
+        f"INSERT INTO {staging_table} ({cols})\nSELECT\n"
         + ",\n".join(select_lines)
         + f"\nFROM {source_table}"
     )
@@ -349,16 +380,7 @@ GROUP BY event_date, drop_step, channel, destination, geoip_country_code"""
 
 def _build_ddl(spec: SpecBundle, version: int, column_types: dict[str, str], order_by: list[str]) -> str:
     staging_table = _staging_table(spec, version)
-    ordered_columns = ["event_date", "timestamp", "event_type"]
-
-    envelope_names = [_column_name(path) for path in COMMON_ENVELOPE_PATHS if _column_name(path) in column_types]
-    feature_names = sorted(name for name in column_types if name not in {"event_date", "timestamp", "event_type"} and name not in envelope_names)
-
-    for name in envelope_names:
-        if name not in ordered_columns:
-            ordered_columns.append(name)
-    ordered_columns.extend(feature_names)
-
+    ordered_columns = _ordered_column_names(column_types)
     column_lines = [_column_sql(name, column_types[name]) for name in ordered_columns]
     ttl = "TTL timestamp + INTERVAL 30 DAY RECOMPRESS CODEC(ZSTD(9)), timestamp + INTERVAL 180 DAY DELETE"
     return (

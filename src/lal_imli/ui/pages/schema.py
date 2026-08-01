@@ -9,7 +9,6 @@ import streamlit as st
 from lal_imli.ui.components.run_loader import list_runs, load_run
 
 
-# STUB — OWNER D replaces this with richer diffing (column-level DDL diff between versions)
 def render(spec_id: str) -> None:
     st.subheader("Schema changes over time")
     runs = list_runs(spec_id)
@@ -21,9 +20,32 @@ def render(spec_id: str) -> None:
         artifacts = load_run(spec_id, run_dir)
         if artifacts is None:
             continue
-        with st.expander(f"{artifacts.run_id} — schema v{artifacts.schema.version}", expanded=run_dir == runs[0]):
+        with st.expander(
+            f"{artifacts.run_id} — schema v{artifacts.schema.version}",
+            expanded=run_dir == runs[0],
+        ):
             ok = artifacts.validation.ok
-            st.markdown(f"**Validation:** {'✅ passed' if ok else '❌ failed'} (attempt {artifacts.validation.attempt})")
+            st.markdown(
+                f"**Validation:** {'passed' if ok else 'failed'} "
+                f"(attempt {artifacts.validation.attempt})"
+            )
+            if artifacts.validation.errors:
+                st.error("Errors")
+                for err in artifacts.validation.errors:
+                    st.write(f"- {err}")
+            if artifacts.validation.tests:
+                st.markdown("**Question tests**")
+                st.table(
+                    [
+                        {
+                            "question": t.question[:80],
+                            "passed": t.passed,
+                            "rows": t.rows,
+                            "ms": t.ms,
+                        }
+                        for t in artifacts.validation.tests
+                    ]
+                )
             st.code(artifacts.schema.ddl, language="sql")
             if artifacts.schema.mv_ddl:
                 st.caption("Materialized views")
@@ -31,3 +53,4 @@ def render(spec_id: str) -> None:
                     st.code(mv, language="sql")
             st.caption("Rationale")
             st.json(artifacts.schema.rationale)
+            st.caption(f"ORDER BY reason: {artifacts.schema.order_by_reason}")

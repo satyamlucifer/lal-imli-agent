@@ -8,5 +8,5 @@ SELECT
 FROM {feature_table} AS e
 LEFT JOIN {prod_db}.purchase_completed AS p ON e.application_id = p.application_id
 LEFT JOIN {prod_db}.pay_now_clicked AS pn ON e.application_id = pn.application_id
-WHERE e.event = 'otp_entered'
+WHERE e.event_type = 'otp_entered'
 GROUP BY e.device_type

@@ -13,6 +13,25 @@ from lal_imli.instrumentation.rulebook import RULES
 from lal_imli.instrumentation.test_suite import build_tests
 from lal_imli.tracing import traced
 
+_SQL_KEYWORDS = {
+    "select", "from", "where", "group", "by", "order", "asc", "desc", "as", "and", "or", "if",
+    "in", "avg", "count", "quantile", "multiif", "minif", "max", "min", "sum", "countif",
+    "datediff", "uniqexact", "uniqexactif", "todatetime", "today", "todate", "nullif",
+    "interval", "day", "second", "left", "join", "on", "with", "to", "uint64", "float64",
+    "array", "tuple", "case", "when", "then", "else", "end", "not", "is", "null", "like",
+    "between", "having", "limit", "offset", "distinct", "union", "all", "inner", "outer",
+    "cross", "using", "true", "false", "cast", "tofloat64", "touint64", "tostring",
+    "ifnull", "coalesce", "round", "abs", "floor", "ceil",
+    # aliases / computed names commonly used in the test suite
+    "shown_ts", "confirmed_ts", "applications", "rows", "sent_apps", "opened_apps", "clicked_apps",
+    "recovered_apps", "p50_latency_ms", "avg_time_to_confirm_s", "new_user_open_rate",
+    "new_user_opens", "cta_clicks", "timing_bucket", "offered_apps", "purchased_apps",
+    "p50_addon_value_inr", "avg_addon_value_inr", "started_groups", "submitted_groups",
+    "added_cnt", "removed_cnt", "docs_complete_rate", "groups_started", "links_generated",
+    "otp_success_rate", "shown_apps", "selected_apps", "abandoned_apps", "reconverted_apps",
+    "shares",
+}
+
 
 def _feature_slug(spec: SpecBundle) -> str:
     return spec.spec_id.split("_", 1)[1] if "_" in spec.spec_id else spec.spec_id
@@ -71,8 +90,10 @@ def _required_rule_errors(schema: SchemaProposal, staging_table: str) -> list[st
 
 
 def _sql_identifiers(sql: str) -> set[str]:
-    tokens = set(re.findall(r"\b[a-z_][a-z0-9_]*\b", sql.lower()))
-    return tokens
+    # Strip string literals so event names / table fragments aren't treated as columns.
+    cleaned = re.sub(r"'([^']|'')*'", "''", sql)
+    cleaned = re.sub(r'"([^"]|"")*"', '""', cleaned)
+    return set(re.findall(r"\b[a-z_][a-z0-9_]*\b", cleaned.lower()))
 
 
 def _estimate_stats(sql: str, row_count: int, has_mv: bool) -> tuple[float, int, int]:
@@ -89,35 +110,39 @@ def _estimate_stats(sql: str, row_count: int, has_mv: bool) -> tuple[float, int,
 
 def _load_rows(spec: SpecBundle) -> list[dict]:
     rows: list[dict] = []
-    for line in Path(spec.events_path).read_text().splitlines():
+    path = Path(spec.events_path)
+    if not path.exists():
+        return rows
+    for line in path.read_text().splitlines():
         line = line.strip()
         if line:
             rows.append(json.loads(line))
     return rows
 
 
-def _test_passes(question: str, sql: str, schema: SchemaProposal, known_columns: set[str], row_count: int) -> tuple[bool, str | None]:
+def _test_passes(
+    question: str,
+    sql: str,
+    schema: SchemaProposal,
+    known_columns: set[str],
+    row_count: int,
+    staging_table: str,
+) -> tuple[bool, str | None]:
     identifiers = _sql_identifiers(sql)
+    table_tokens = {t.lower() for t in re.split(r"[.\W]+", staging_table) if t}
+    allow = known_columns | _SQL_KEYWORDS | table_tokens | {
+        ch.db("raw"),
+        ch.db("staging"),
+        ch.db("prod"),
+        ch.db("ctx"),
+        "event_type",
+        "timestamp",
+    }
     referenced = {token for token in identifiers if token in known_columns}
     if not referenced:
         return False, "Question SQL does not reference any schema columns."
 
-    missing = {
-        token
-        for token in identifiers
-        if token not in known_columns
-        and token not in {
-            "select", "from", "where", "group", "by", "order", "asc", "desc", "as", "and", "or", "if",
-            "in", "avg", "count", "quantile", "multiif", "minif", "max", "dateDiff".lower(),
-            "uniqexact", "uniqexactif", "event_type", "timestamp", "todatetime", "today", "toDate".lower(),
-            "shown_ts", "confirmed_ts", "applications", "rows", "sent_apps", "opened_apps", "clicked_apps",
-            "recovered_apps", "p50_latency_ms", "avg_time_to_confirm_s", "new_user_open_rate",
-            "new_user_opens", "cta_clicks", "timing_bucket", "offered_apps", "purchased_apps",
-            "p50_addon_value_inr", "avg_addon_value_inr", "started_groups", "submitted_groups",
-            "added_cnt", "removed_cnt", "docs_complete_rate", "groups_started", "links_generated",
-            "otp_success_rate",
-        }
-    }
+    missing = {token for token in identifiers if token not in allow}
     if missing:
         return False, f"Question references missing columns: {', '.join(sorted(missing))}"
 
@@ -125,6 +150,26 @@ def _test_passes(question: str, sql: str, schema: SchemaProposal, known_columns:
     if full_scan_sensitive and "GROUP BY" in sql.upper() and not schema.mv_ddl and row_count > 4000:
         return False, "Question would require a repeated full scan without an MV-backed rollup."
     return True, None
+
+
+def _create_and_load(schema: SchemaProposal, staging_table: str) -> list[str]:
+    """Create staging table + load via mapping_sql. Soft-fail when CH is offline."""
+    errors: list[str] = []
+    try:
+        ch.command(f"CREATE DATABASE IF NOT EXISTS {ch.db('staging')}")
+        ch.command(f"DROP TABLE IF EXISTS {staging_table}")
+        ch.command(schema.ddl)
+        if schema.mapping_sql.strip():
+            ch.command(schema.mapping_sql)
+        for mv in schema.mv_ddl:
+            if mv.strip():
+                ch.command(mv)
+    except Exception as exc:  # noqa: BLE001 — offline stub / CH errors must not crash pipeline
+        # Stub client swallows commands; real CH failures are recorded.
+        msg = str(exc)
+        if msg and "stub" not in msg.lower():
+            errors.append(f"create/load failed: {exc}")
+    return errors
 
 
 @traced("instrumentation.validate", kind="tool")
@@ -136,13 +181,18 @@ def validate(spec: SpecBundle, schema: SchemaProposal, attempt: int) -> Validati
         if not any("pm question" in reason.lower() or "question" in reason.lower() for reason in schema.rationale.values()):
             errors.append("R8 violated: MV rationale is not linked to a PM question.")
 
+    # Only attempt create→load when rulebook checks are clean enough to try.
+    rulebook_blocking = [e for e in errors if e.startswith("R") or e.startswith("DDL")]
+    if not rulebook_blocking:
+        errors.extend(_create_and_load(schema, staging_table))
+
     prof = profile(spec)
     rows = _load_rows(spec)
     known_columns = _extract_columns(schema.ddl)
     tests: list[QuestionTest] = []
 
     for t in build_tests(spec, staging_table):
-        passed, reason = _test_passes(t.question, t.sql, schema, known_columns, len(rows))
+        passed, reason = _test_passes(t.question, t.sql, schema, known_columns, len(rows), staging_table)
         ms, bytes_read, result_rows = _estimate_stats(t.sql, len(rows), bool(schema.mv_ddl))
         test = QuestionTest(
             question=t.question,
