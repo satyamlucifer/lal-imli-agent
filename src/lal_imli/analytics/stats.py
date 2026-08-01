@@ -37,3 +37,13 @@ def cohens_h(p_a: float, p_b: float) -> float:
     phi_a = 2 * math.asin(math.sqrt(max(0.0, min(1.0, p_a))))
     phi_b = 2 * math.asin(math.sqrt(max(0.0, min(1.0, p_b))))
     return phi_a - phi_b
+
+
+def min_n_ok(n: int, min_n: int = 30) -> bool:
+    """Minimum-sample guard — small-n segments must not be flagged significant."""
+    return n >= min_n
+
+
+def rate_delta(p_a: float, p_b: float) -> float:
+    """Simple effect size as a difference in proportions."""
+    return p_a - p_b
