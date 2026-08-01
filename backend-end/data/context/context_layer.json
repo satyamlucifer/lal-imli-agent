@@ -1,0 +1,74 @@
+{
+  "platform.name": {
+    "key": "platform.name",
+    "value": "Atlys — digital visa application platform covering 120+ destinations",
+    "category": "entity",
+    "source": "base_context",
+    "version": 1,
+    "updated_at": "2026-01-01T00:00:00"
+  },
+  "metric.application_start_rate": {
+    "key": "metric.application_start_rate",
+    "value": "% of users who begin filling a visa application after landing on the destination page",
+    "category": "metric",
+    "source": "base_context",
+    "version": 1,
+    "updated_at": "2026-01-01T00:00:00"
+  },
+  "metric.completion_rate": {
+    "key": "metric.completion_rate",
+    "value": "% of started applications that reach the 'payment_success' event",
+    "category": "metric",
+    "source": "base_context",
+    "version": 1,
+    "updated_at": "2026-01-01T00:00:00"
+  },
+  "metric.prediction_accuracy": {
+    "key": "metric.prediction_accuracy",
+    "value": "% of visa outcome predictions (approve / reject) that match the actual consulate decision, measured on settled applications",
+    "category": "metric",
+    "source": "base_context",
+    "version": 1,
+    "updated_at": "2026-01-01T00:00:00"
+  },
+  "metric.processing_time": {
+    "key": "metric.processing_time",
+    "value": "Days between 'application_submitted' event and 'visa_decision' event. Atlys predicts this per destination and issues refunds when the prediction is wrong.",
+    "category": "metric",
+    "source": "base_context",
+    "version": 1,
+    "updated_at": "2026-01-01T00:00:00"
+  },
+  "known_issue.ios_webkit_otp": {
+    "key": "known_issue.ios_webkit_otp",
+    "value": "iOS WebKit OTP autofill does not reliably trigger on third-party payment iframes, causing checkout completion to drop ~12% on iOS Safari vs Android Chrome. First observed 2025-Q3.",
+    "category": "known_issue",
+    "source": "base_context",
+    "version": 1,
+    "updated_at": "2026-01-01T00:00:00"
+  },
+  "entity.applicant": {
+    "key": "entity.applicant",
+    "value": "A registered user who has started at least one visa application. Identified by applicant_id (UUID).",
+    "category": "entity",
+    "source": "base_context",
+    "version": 1,
+    "updated_at": "2026-01-01T00:00:00"
+  },
+  "entity.destination": {
+    "key": "entity.destination",
+    "value": "A country or territory with a distinct visa regime. Identified by ISO 3166-1 alpha-2 code (destination_code).",
+    "category": "entity",
+    "source": "base_context",
+    "version": 1,
+    "updated_at": "2026-01-01T00:00:00"
+  },
+  "funnel.stages": {
+    "key": "funnel.stages",
+    "value": "Standard application funnel: destination_viewed → application_started → documents_uploaded → form_completed → payment_attempted → payment_success → application_submitted → visa_decision",
+    "category": "metric",
+    "source": "base_context",
+    "version": 1,
+    "updated_at": "2026-01-01T00:00:00"
+  }
+}
