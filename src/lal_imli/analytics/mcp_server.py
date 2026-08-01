@@ -1,9 +1,7 @@
-"""OWNER C — expose the Analytics Agent over MCP so it can be driven from
-LibreChat (or any MCP client). `make mcp` runs this as a stdio server.
+"""OWNER C — expose the Analytics Agent over MCP (`make mcp`).
 
-Real version should add tools for planner.plan / executor.execute_plan /
-synthesizer.synthesize individually so a chat client can drive each step; the
-single `analyze_spec` tool below is a stub that wires them together end to end.
+Tools share the identical plan → execute → synthesize path as pipeline.py
+step 9 and the chat follow-up tool — no parallel code path.
 """
 
 from __future__ import annotations
@@ -12,28 +10,49 @@ from mcp.server.fastmcp import FastMCP
 
 from lal_imli.analytics.executor import execute_plan
 from lal_imli.analytics.planner import plan
-from lal_imli.analytics.synthesizer import synthesize
+from lal_imli.analytics.synthesizer import render_insights_md, synthesize
 from lal_imli.platform_.context_store import read_context
 
 mcp = FastMCP("lal-imli-analytics")
 
 
-# STUB — OWNER C replaces this
-@mcp.tool()
-def analyze_spec(spec_id: str) -> str:
-    """Run the Analytics Agent for one already-instrumented spec and return its
-    insights as markdown. Real version should also accept a free-text PM
-    question and answer it against the live context pack.
-    """
+def _analyze(spec_id: str) -> str:
     context = read_context()
     items = plan(spec_id, context)
     evidence = execute_plan(items)
     insights = synthesize(spec_id, context, evidence)
-    if not insights:
-        return f"No insights for {spec_id} yet (STUB analytics agent)."
-    lines = [f"# Insights — {spec_id}", ""]
-    for ins in insights:
-        lines += [f"## {ins.headline}", "", ins.so_what, "", f"**Action:** {ins.action}", ""]
+    return render_insights_md(insights, spec_id=spec_id)
+
+
+@mcp.tool()
+def analyze_spec(spec_id: str) -> str:
+    """Run the Analytics Agent for one already-instrumented spec → insights markdown."""
+    return _analyze(spec_id)
+
+
+@mcp.tool()
+def ask_question(spec_id: str, question: str) -> str:
+    """Chat follow-up: same capped executor + context pack path as analyze_spec.
+
+    The question is recorded in the returned markdown; planning still uses the
+    context pack + promoted feature table for `spec_id` (planner is spec-scoped
+    until free-text question routing lands).
+    """
+    md = _analyze(spec_id)
+    return f"**Question:** {question}\n\n{md}"
+
+
+@mcp.tool()
+def plan_queries(spec_id: str) -> str:
+    """Return the query plan (names + cross_table flags) without executing."""
+    context = read_context()
+    items = plan(spec_id, context)
+    lines = [f"# Plan — {spec_id}", ""]
+    for i in items:
+        flag = "cross_table" if i.cross_table else "feature_only"
+        lines.append(f"- **{i.name}** [{flag}] dim={i.dimension}")
+        if i.purpose:
+            lines.append(f"  - {i.purpose}")
     return "\n".join(lines)
 
 
