@@ -1,0 +1,34 @@
+# FROZEN — machine-enforced boundaries. GitHub uses this to request review from
+# the right owner automatically; it is also the canonical answer to "whose
+# directory is this" when in doubt.
+#
+# NOTE: only @satyamlucifer is a confirmed GitHub handle (the repo owner / this
+# scaffold's author). @owner-b, @owner-c, @owner-d are placeholders — swap them
+# for real GitHub usernames as soon as the other three teammates are on the repo.
+# Do not leave placeholders past H+1.
+
+# Shared contracts — changing these requires all four owners to ack in the team
+# channel first (see docs/CONTRACTS.md). One commit, touching only that file.
+/src/lal_imli/contracts.py     @satyamlucifer @owner-b @owner-c @owner-d
+/src/lal_imli/pipeline.py      @satyamlucifer @owner-b @owner-c @owner-d
+
+# Frozen infra — Owner D's, but changes here ripple to everyone; treat like a
+# contract change (announce first).
+/src/lal_imli/ch.py            @owner-d
+/src/lal_imli/tracing.py       @owner-d
+/src/lal_imli/config.py        @owner-d
+
+# Per-owner packages — nobody edits outside their own directory.
+/src/lal_imli/platform_/       @satyamlucifer
+/src/lal_imli/instrumentation/ @owner-b
+/src/lal_imli/analytics/       @owner-c
+/src/lal_imli/ui/              @owner-d
+
+# Per-owner tests mirror the same boundary.
+/tests/a/                      @satyamlucifer
+/tests/b/                      @owner-b
+/tests/c/                      @owner-c
+/tests/d/                      @owner-d
+
+# Custody of the sealed hold-out spec (see evals/holdout/README.md).
+/evals/holdout/                @owner-d

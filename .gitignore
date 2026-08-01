@@ -1,0 +1,33 @@
+# FROZEN — edits require all-four ack (see README.md "Git configuration")
+
+# Secrets
+.env
+.streamlit/secrets.toml
+
+# The problem package must never be vendored into this repo — it's a
+# read-only reference pulled separately (see .env.example ATLYS_PACKAGE_DIR).
+# A local copy here would risk committing the sealed hold-out spec.
+/Atlys/
+
+# Run artifacts — every pipeline run writes here; never commit a run
+out/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.ruff_cache/
+.mypy_cache/
+
+# Data / local DB
+*.parquet
+*.duckdb
+
+# OS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
